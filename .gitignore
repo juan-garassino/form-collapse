@@ -10,3 +10,10 @@ build/
 *.egg
 .env
 .venv/
+repo_status_puller.log
+
+# studio: previews, G-code and sketches are rebuilt by scripts/studio_render.py
+studio/**/drafts/
+studio/**/*.png
+studio/**/*.gcode
+studio/ideas/islands/rounds/r01/opus/curves_0.96.npz
