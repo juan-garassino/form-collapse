@@ -1,4 +1,17 @@
-"""Attractor discovery engine — find interesting parameter regimes."""
+"""Attractor discovery engine — find interesting parameter regimes.
+
+Candidates classified as strange attractors are ranked by a plot-quality score:
+
+    score = 0.4 * coverage + 0.2 * lyapunov + 0.2 * path_length + 0.2 * (1 - overlap)
+
+coverage     fraction of occupied voxels in a 50^3 grid over the bounding box (fills space)
+lyapunov     maximal Lyapunov exponent, Rosenstein estimate (how chaotic)
+path_length  length of the xy-projected polyline in bounding-box diagonals (ink on paper)
+overlap      fraction of pen visits to a 64x64 xy cell that was already inked (retracing)
+
+All four terms are min-max normalised over the candidates of the run, so the
+score ranks candidates against each other and is not comparable between runs.
+"""
 import logging
 import numpy as np
 from typing import Dict, Any, List, Optional
@@ -17,7 +30,7 @@ def discover_attractors(
     output_dir: str = "results/discovery",
     top_n: int = 25,
 ) -> List[Dict[str, Any]]:
-    """Run n_candidates parameter sets, keep strange attractors, rank by coverage."""
+    """Run n_candidates parameter sets, keep strange attractors, rank by score (see module docstring)."""
     import os
     os.makedirs(output_dir, exist_ok=True)
 
@@ -48,13 +61,13 @@ def discover_attractors(
             classification, metrics = classify_attractor(data, mle)
 
             if classification == "strange_attractor":
-                # Coverage metric: count occupied voxels in a grid
-                coverage = _compute_coverage(data, grid_size=50)
                 results.append({
                     'params': params,
                     'classification': classification,
                     'lyapunov': mle,
-                    'coverage': coverage,
+                    'coverage': _compute_coverage(data, grid_size=50),
+                    'path_length': _compute_path_length(data),
+                    'overlap': _compute_overlap(data),
                     'data': data,
                 })
         except Exception as e:
@@ -63,9 +76,60 @@ def discover_attractors(
 
     logger.info(f"Discovery: {len(results)}/{n_candidates} strange attractors found")
 
-    # Rank by coverage
-    results.sort(key=lambda r: r['coverage'], reverse=True)
-    return results[:top_n]
+    return rank_candidates(results)[:top_n]
+
+
+SCORE_WEIGHTS = {'coverage': 0.4, 'lyapunov': 0.2, 'path_length': 0.2, 'overlap': 0.2}
+
+
+def rank_candidates(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Add a 'score' to each candidate and return them best first."""
+    if not results:
+        return []
+
+    def normalised(key: str) -> np.ndarray:
+        values = np.array([r[key] for r in results], dtype=float)
+        span = values.max() - values.min()
+        return (values - values.min()) / span if span > 0 else np.ones_like(values)
+
+    scores = (
+        SCORE_WEIGHTS['coverage'] * normalised('coverage')
+        + SCORE_WEIGHTS['lyapunov'] * normalised('lyapunov')
+        + SCORE_WEIGHTS['path_length'] * normalised('path_length')
+        + SCORE_WEIGHTS['overlap'] * (1 - normalised('overlap'))
+    )
+    for result, score in zip(results, scores):
+        result['score'] = float(score)
+    return sorted(results, key=lambda r: r['score'], reverse=True)
+
+
+def _unit_xy(data: np.ndarray) -> np.ndarray:
+    """xy projection scaled into the unit square, aspect ratio preserved."""
+    xy = data[:, :2]
+    mins = xy.min(axis=0)
+    extent = (xy.max(axis=0) - mins).max()
+    return (xy - mins) / (extent if extent > 0 else 1.0)
+
+
+def _compute_path_length(data: np.ndarray) -> float:
+    """Length of the xy polyline in units of its bounding-box diagonal."""
+    xy = data[:, :2]
+    diagonal = np.linalg.norm(xy.max(axis=0) - xy.min(axis=0))
+    if diagonal == 0:
+        return 0.0
+    return float(np.linalg.norm(np.diff(xy, axis=0), axis=1).sum() / diagonal)
+
+
+def _compute_overlap(data: np.ndarray, grid_size: int = 64) -> float:
+    """Fraction of pen visits to an xy grid cell that had already been inked.
+
+    A visit is one entry of the path into a cell. 0 means every cell is entered
+    once; values near 1 mean the pen keeps retracing the same cells.
+    """
+    cells = np.clip((_unit_xy(data) * grid_size).astype(int), 0, grid_size - 1)
+    cell_ids = cells[:, 0] * grid_size + cells[:, 1]
+    visits = cell_ids[np.concatenate(([True], np.diff(cell_ids) != 0))]
+    return float(1 - len(np.unique(visits)) / len(visits))
 
 
 def _compute_coverage(data: np.ndarray, grid_size: int = 50) -> float:
@@ -114,7 +178,8 @@ def create_gallery(results: List[Dict[str, Any]], output_dir: str, system_name: 
         nd = (data - d_min) / d_range
 
         ax.plot(nd[:, 0], nd[:, 1], nd[:, 2], lw=0.3, alpha=0.8)
-        ax.set_title(f"MLE={result['lyapunov']:.3f}\ncov={result['coverage']:.3f}", fontsize=8)
+        ax.set_title(f"score={result['score']:.2f} MLE={result['lyapunov']:.3f}\n"
+                     f"cov={result['coverage']:.3f} overlap={result['overlap']:.2f}", fontsize=8)
         ax.set_xticks([])
         ax.set_yticks([])
         ax.set_zticks([])

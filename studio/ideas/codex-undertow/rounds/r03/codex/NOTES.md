@@ -1,0 +1,1 @@
+Selected. The stronger rotation opens a hook on the right and pulls the small foot away from the arch. All 27 contours close. The three inks distinguish the original dye bands. Use the SVG layers for separate pen runs. The G-code contains pen comments and needs a manual split or pause for each colour change.

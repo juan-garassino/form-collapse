@@ -12,9 +12,16 @@ dependencies = [
   "svgwrite",
   "rich",
   "pyfiglet",
-  "pytest",
   "textual",
-  "plotext",]
+  "plotext",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+rl = ["gymnasium", "stable-baselines3"]
+
+[tool.pytest.ini_options]
+markers = ["slow: trains a model (seconds, CPU)"]
 
 [tool.uv]
 package = false

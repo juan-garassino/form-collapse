@@ -60,6 +60,20 @@ def iterate_map(map_func, initial_state, params, n_iterations, transient=1000):
     return np.array(trajectory)
 
 
+def rk4_step(system_func: Callable, state: np.ndarray, dt: float, params: Dict[str, float],
+             forcing: Optional[np.ndarray] = None) -> np.ndarray:
+    """One fixed-step RK4 step of an ODE system, with an optional constant additive forcing."""
+    def f(x):
+        dx = system_func(x, 0.0, params)
+        return dx if forcing is None else dx + forcing
+
+    k1 = f(state)
+    k2 = f(state + 0.5 * dt * k1)
+    k3 = f(state + 0.5 * dt * k2)
+    k4 = f(state + dt * k3)
+    return state + dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+
+
 def generate_initial_condition(scale: float, attempt: int) -> np.ndarray:
     """Generate an initial condition based on the system scale and attempt number."""
     if attempt == 0:
